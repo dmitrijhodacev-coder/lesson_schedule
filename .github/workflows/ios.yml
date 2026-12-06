@@ -1,0 +1,33 @@
+name: Build iOS
+on:
+  workflow_dispatch:
+  push:
+    paths: ['ios-project.zip', '.github/workflows/ios.yml']
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: unzip -o ios-project.zip -d src
+      - run: brew install xcodegen
+      - name: Generate project
+        run: cd src && xcodegen generate
+      - name: Build without signing
+        run: |
+          cd src
+          xcodebuild -project Demetrius.xcodeproj -scheme Demetrius -configuration Release \
+            -sdk iphoneos -derivedDataPath build REPO=${{ github.repository }} \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+      - name: Package IPA
+        run: |
+          cd src
+          APP=build/Build/Products/Release-iphoneos/Demetrius.app
+          # ad-hoc signature only to keep the app-group entitlements inside the binary; AltStore re-signs it
+          codesign -f -s - --entitlements Widgets/Widgets.entitlements "$APP/PlugIns/DemetriusWidgets.appex" || echo "widget signing skipped"
+          codesign -f -s - --entitlements App/App.entitlements "$APP" || echo "app signing skipped"
+          mkdir Payload && cp -R "$APP" Payload/
+          zip -qry ../Demetrius.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ipa
+          path: Demetrius.ipa
